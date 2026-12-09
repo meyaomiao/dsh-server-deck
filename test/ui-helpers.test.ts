@@ -5,6 +5,8 @@ import {
   arrayBufferToBase64,
   collectAllTags,
   filterAndSortHosts,
+  formatAlertBannerText,
+  formatAlertDetailBody,
   formatCapacityPair,
   formatMeterValue,
   formatRemoteMtime,
@@ -13,6 +15,7 @@ import {
   joinPosixPath,
   normalizePosixPath,
   parentPosixPath,
+  resolveSparklineBucketMs,
   sortSftpEntries,
   splitPathCrumbs,
   summarizeHostCounts,
@@ -160,10 +163,25 @@ test('formatRemoteMtime supports seconds and milliseconds; arrayBufferToBase64 e
   assert.equal(arrayBufferToBase64(bytes.buffer), Buffer.from('hello server-deck').toString('base64'));
 });
 
-test('alert timestamp and key helpers read canonical AlertEvent fields', () => {
-  assert.equal(getAlertTimestamp({ id: 'al_1', kind: 'offline', hostId: 'h1', hostName: 'a', message: 'down', timestamp: 100 }), 100);
-  assert.equal(getAlertKey({ id: 'al_1', kind: 'offline', hostId: 'h1', hostName: 'a', message: 'down', timestamp: 100 }), 'al_1');
+test('alert timestamp, key, and deduplicated hostName formatting helpers work cleanly', () => {
+  const prefixed = { id: 'al_1', kind: 'high_disk' as const, hostId: 'h1', hostName: '核心 API-01', message: '核心 API-01 磁盘使用率过高 (86%)', timestamp: 100 };
+  const bare = { id: 'al_2', kind: 'offline' as const, hostId: 'h2', hostName: 'db-01', message: '连接超时', timestamp: 200 };
+  assert.equal(getAlertTimestamp(prefixed), 100);
+  assert.equal(getAlertKey(prefixed), 'al_1');
   assert.match(getAlertKey({ id: '', kind: 'high_cpu', hostId: 'h1', hostName: 'a', message: '95%', timestamp: 500 }), /high_cpu:h1:500/);
+  assert.equal(formatAlertBannerText(prefixed), '核心 API-01 磁盘使用率过高 (86%)');
+  assert.equal(formatAlertBannerText(bare), 'db-01: 连接超时');
+  assert.equal(formatAlertDetailBody(prefixed), '磁盘使用率过高 (86%)');
+  assert.equal(formatAlertDetailBody(bare), '连接超时');
+});
+
+test('resolveSparklineBucketMs prevents false line breaks when collectIntervalSec exceeds bucketUsed', () => {
+  assert.equal(resolveSparklineBucketMs(10_000, 10), 10_000);
+  assert.equal(resolveSparklineBucketMs(10_000, 30), 30_000);
+  assert.equal(resolveSparklineBucketMs(10_000, 60), 60_000);
+  assert.equal(resolveSparklineBucketMs(10_000, 300), 300_000);
+  assert.equal(resolveSparklineBucketMs(900_000, 60), 900_000);
+  assert.equal(resolveSparklineBucketMs(10_000, undefined), 10_000);
 });
 
 test('config persists pinned hosts, sort mode, terminal font/theme, and alert notify safely', (t) => {

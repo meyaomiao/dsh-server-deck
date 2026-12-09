@@ -249,3 +249,30 @@ export function getAlertKey(ev: AlertEvent): string {
   if (ev.id.length > 0) return ev.id;
   return `${ev.kind}:${ev.hostId}:${String(getAlertTimestamp(ev))}:${ev.message}`;
 }
+
+/** 告警条完整文案:服务端已带主机名前缀时不再重复拼接。 */
+export function formatAlertBannerText(ev: AlertEvent): string {
+  const msg = ev.message.trim();
+  const host = ev.hostName.trim();
+  if (host.length === 0 || msg.startsWith(host)) return msg;
+  return `${host}: ${msg}`;
+}
+
+/** 告警抽屉正文:主机名已加粗显示,剥离消息头部重复的主机名前缀。 */
+export function formatAlertDetailBody(ev: AlertEvent): string {
+  const msg = ev.message.trim();
+  const host = ev.hostName.trim();
+  if (host.length > 0 && msg.startsWith(host)) {
+    const rest = msg.slice(host.length).replace(/^[\s:：·\-]+/, '');
+    if (rest.length > 0) return rest;
+  }
+  return msg;
+}
+
+/** 计算趋势图断档判定的有效采样步长(兼容采集周期大于展示 bucket 粒度的场景)。 */
+export function resolveSparklineBucketMs(bucketUsedMs: number, collectIntervalSec?: number): number {
+  const collectMs = typeof collectIntervalSec === 'number' && Number.isFinite(collectIntervalSec) && collectIntervalSec > 0
+    ? collectIntervalSec * 1000
+    : 10_000;
+  return Math.max(bucketUsedMs, collectMs);
+}

@@ -218,7 +218,7 @@ const APP_CSS = `
 .sd-trend-bar{display:flex;align-items:center;gap:8px;row-gap:6px;flex-wrap:wrap;padding:7px 10px;
   border-bottom:1px solid var(--sd-border);flex:none;
   font-size:11px;color:var(--sd-text-muted)}
-.sd-tb-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.sd-tb-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:11px;color:var(--sd-text-muted)}
 .sd-tb-item select,.sd-tb-item input{border:1px solid var(--sd-border);
   border-radius:6px;background:var(--sd-surface);
   color:var(--sd-text);font-size:11px;padding:3px 6px;outline:none}

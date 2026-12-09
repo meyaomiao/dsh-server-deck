@@ -40,9 +40,12 @@ import {
 import {
   collectAllTags,
   filterAndSortHosts,
+  formatAlertBannerText,
+  formatAlertDetailBody,
   formatMeterValue,
   getAlertKey,
   getAlertTimestamp,
+  resolveSparklineBucketMs,
   summarizeHostCounts,
   togglePinId,
 } from './deck-helpers.ts';
@@ -570,9 +573,10 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
   const bucketUsedMs = trendMeta !== null
     ? BUCKET_MS[trendMeta.bucketUsed as keyof typeof BUCKET_MS] ?? 30_000
     : 30_000;
+  const sparklineBucketMs = resolveSparklineBucketMs(bucketUsedMs, settings?.collectIntervalSec);
   const showDataStart = dataStart !== undefined
     && trendMeta !== null
-    && dataStart - trendMeta.from > bucketUsedMs * 3;
+    && dataStart - trendMeta.from > sparklineBucketMs * 3;
 
   const activeTabObj = terminalTabs.find((t) => t.tabId === activeTabId) ?? null;
 
@@ -692,9 +696,9 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
             className="sd-alert-strip-text"
             style={{ cursor: 'pointer' }}
             onClick={() => setAlertsPanelOpen(true)}
-            title={unreadAlerts[0].message}
+            title={formatAlertBannerText(unreadAlerts[0])}
           >
-            {unreadAlerts[0].hostName}: {unreadAlerts[0].message}
+            {formatAlertBannerText(unreadAlerts[0])}
             {unreadAlerts.length > 1 ? ` (+${String(unreadAlerts.length - 1)} 条)` : ''}
           </span>
           <button
@@ -741,7 +745,7 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
               return (
                 <div key={getAlertKey(ev)} className={`sd-alert-item ${cls}`}>
                   <span className="sd-alert-time">{ts > 0 ? fmtClock(ts) : '—'}</span>
-                  <span className="sd-alert-msg"><strong>{ev.hostName}</strong> · {ev.message}</span>
+                  <span className="sd-alert-msg"><strong>{ev.hostName}</strong> · {formatAlertDetailBody(ev)}</span>
                 </div>
               );
             })
@@ -932,7 +936,7 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
                   series={seriesMap[h.id]}
                   from={trendMeta?.from ?? (customReady && customFromMs !== undefined ? customFromMs : Date.now() - 3600_000)}
                   to={trendMeta?.to ?? (customReady && customToMs !== undefined ? customToMs : Date.now())}
-                  bucketMs={BUCKET_MS[(trendMeta?.bucketUsed ?? '30s') as keyof typeof BUCKET_MS] ?? 30_000}
+                  bucketMs={sparklineBucketMs}
                   paused={pausedSet.has(h.id)}
                   busy={busyId === h.id}
                   onTogglePause={() => void toggleHostRecording(h.id)}
