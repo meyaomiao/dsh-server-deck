@@ -32,6 +32,7 @@ import type { MetricRecorder } from './recorder.ts';
 import type { SarBackfill } from './backfill.ts';
 import { createSshImporter } from './importer.ts';
 import { requestRejection, type RequestConnection, type RequestPeer } from './auth.ts';
+import { createFeatureRouter, type FeatureServices } from './feature-router.ts';
 export { isLoopback } from './auth.ts';
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -79,8 +80,16 @@ export function createApiRouter(
   backfill?: SarBackfill,
   connection?: RequestConnection,
   readImportConfig?: () => Promise<string>,
+  features?: FeatureServices,
 ): (req: IncomingMessage, res: ServerResponse, peer?: RequestPeer) => Promise<void> {
   const importer = createSshImporter(store, readImportConfig, (id) => ssh.close(id));
+  const handleFeature = createFeatureRouter({
+    store,
+    ssh,
+    recorder,
+    tunnels: features?.tunnels,
+    snippets: features?.snippets,
+  });
   return async (req, res, peer) => {
     const rejection = requestRejection(req, connection, peer);
     if (rejection !== undefined) {
@@ -194,14 +203,25 @@ export function createApiRouter(
           const connectionChanged = (['host', 'port', 'username', 'auth', 'keyPath', 'jumpHostId'] as const)
             .some((field) => before?.[field] !== entry[field])
             || [body.password, body.passphrase].some((value) => value === null || typeof value === 'string' && value.length > 0);
-          if (connectionChanged) for (const hostId of affected) ssh.close(hostId);
+          if (connectionChanged) {
+            for (const hostId of affected) {
+              ssh.close(hostId);
+              if (features?.tunnels !== undefined) await features.tunnels.stopForHost(hostId);
+            }
+          }
           sendJson(res, 200, { ok: true, host: entry });
           return;
         }
         if (method === 'DELETE') {
           // remove 会清除直接 jumpHostId,先捕获整个旧依赖图。
           const affected = store.dependents(id);
-          for (const hostId of affected) ssh.close(hostId);
+          for (const hostId of affected) {
+            ssh.close(hostId);
+            if (hostId !== id && features?.tunnels !== undefined) {
+              await features.tunnels.stopForHost(hostId);
+            }
+          }
+          if (features?.tunnels !== undefined) await features.tunnels.removeForHost(id);
           recorder.forget(id);
           const removed = await store.remove(id);
           if (removed) await metrics.removeHost(id);
@@ -217,8 +237,11 @@ export function createApiRouter(
         }
       }
 
+      if (await handleFeature(req, res, url, path, method)) return;
+
       sendJson(res, 404, { error: `未知路由 ${method} ${path}` });
     } catch (error) {
+      if (res.headersSent) return;
       const status = (error as { status?: number }).status ?? 500;
       sendJson(res, status, { error: error instanceof Error ? error.message : String(error) });
     }

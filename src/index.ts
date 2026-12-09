@@ -23,6 +23,9 @@ import { MetricStore } from './server/metric-store.ts';
 import { MetricRecorder } from './server/recorder.ts';
 import { SarBackfill } from './server/backfill.ts';
 import { registerExecTools } from './server/exec-tools.ts';
+import { registerSftpTools } from './server/sftp.ts';
+import { SnippetStore } from './server/snippets.ts';
+import { TunnelManager } from './server/tunnels.ts';
 
 /** Cordis 插件名,loader 诊断使用。 */
 const name = 'server-deck';
@@ -41,6 +44,8 @@ export function apply(ctx: Context): void {
   );
   const recorder = new MetricRecorder(store, pool, metrics);
   const backfill = new SarBackfill(pool, metrics);
+  const tunnels = new TunnelManager(store, pool);
+  const snippets = new SnippetStore();
   let disposed = false;
 
   void (async () => {
@@ -54,12 +59,17 @@ export function apply(ctx: Context): void {
     } catch (error) {
       console.warn('[server-deck] 指标库加载失败(将以空序列运行):', error);
     }
-    if (!disposed) recorder.start();
+    if (!disposed) {
+      recorder.start();
+      void tunnels.load().catch((error) => console.warn('[server-deck] 端口转发配置加载失败:', error));
+      void snippets.load().catch((error) => console.warn('[server-deck] 片段库加载失败:', error));
+    }
   })();
 
   ctx.effect(() => () => {
     disposed = true;
     recorder.stop();
+    void tunnels.stopAll();
     pool.closeAll();
   }, 'server-deck: dispose connections');
 
@@ -68,7 +78,7 @@ export function apply(ctx: Context): void {
       kind: 'prefix' as const,
       path: '/server-deck/api',
       auth: 'required' as const,
-      handler: createApiRouter(store, pool, metrics, recorder, backfill, connection),
+      handler: createApiRouter(store, pool, metrics, recorder, backfill, connection, undefined, { tunnels, snippets }),
     };
     return ctx.webServer.register(route);
   }, 'server-deck: rest api');
@@ -83,6 +93,7 @@ export function apply(ctx: Context): void {
   }, 'server-deck: pty upgrade route');
 
   registerExecTools(ctx as Parameters<typeof registerExecTools>[0], store, pool, recorder);
+  registerSftpTools(ctx as Parameters<typeof registerSftpTools>[0], store, pool);
 }
 
 export { inject, name };

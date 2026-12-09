@@ -164,3 +164,28 @@ export interface MetricsSettings {
   recording: boolean;
   pausedHostIds: string[];
 }
+
+export type {
+  SftpEntryKind,
+  SftpEntry,
+  SftpListResponse,
+  SftpReadResponse,
+  SftpWriteRequest,
+  SftpWriteResponse,
+  SftpUploadRequest,
+  SftpUploadResponse,
+  TunnelState,
+  TunnelInput,
+  TunnelDefinition,
+  TunnelStatus,
+  InspectDisk,
+  InspectProcess,
+  InspectContainer,
+  InspectFailedUnit,
+  InspectPort,
+  HostInspectReport,
+  SnippetEntry,
+  SnippetInput,
+  BatchExecRequest,
+  BatchExecResult,
+} from './server/feature-types.ts';
