@@ -9,7 +9,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { AuthKind, HostEntry, HostInput } from '../types.ts';
 
-const DSH_DIR = join(homedir(), '.dsh');
+export function getDshHome(): string {
+  const override = process.env.DSH_HOME?.trim();
+  return override !== undefined && override.length > 0 ? override : join(homedir(), '.dsh');
+}
 
 interface SecretsBlob {
   [hostId: string]: { password?: string; passphrase?: string };
@@ -121,7 +124,7 @@ export class HostStore {
   private readonly hostsFile: string;
   private readonly secretsFile: string;
 
-  constructor(private readonly directory = DSH_DIR) {
+  constructor(private readonly directory = getDshHome()) {
     this.hostsFile = join(directory, 'server-deck.json');
     this.secretsFile = join(directory, 'server-deck.secrets.json');
   }

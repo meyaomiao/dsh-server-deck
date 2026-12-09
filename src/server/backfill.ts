@@ -88,27 +88,31 @@ export function sarRowsToSamples(rows: SarRow[], from: number, to: number, now: 
 
 export class SarBackfill {
   private lastAttempt = new Map<string, number>();
+  private inFlight = new Set<string>();
 
   constructor(
     private readonly pool: HostPool,
     private readonly metrics: MetricStore,
   ) {}
 
-  /** 查询前调用:需要且允许时,从服务器 sar 回填一段历史。 */
+  /** 查询前后台触发:需要且允许时,从服务器 sar 回填一段历史(同主机并发去重)。 */
   async ensure(hostId: string, from: number, to: number): Promise<void> {
     const now = Date.now();
     const last = this.lastAttempt.get(hostId) ?? 0;
-    if (now - last < ATTEMPT_GAP_MS) return;
-    const oldest = await this.metrics.oldestT(hostId);
-    // 本地数据已覆盖窗口起点(或查的是近期窗口)→ 不打扰服务器
-    if (oldest !== undefined && from >= oldest - 60_000) return;
-    this.lastAttempt.set(hostId, now);
+    if (now - last < ATTEMPT_GAP_MS || this.inFlight.has(hostId)) return;
+    this.inFlight.add(hostId);
     try {
+      const oldest = await this.metrics.oldestT(hostId);
+      // 本地数据已覆盖窗口起点(或查的是近期窗口)→ 不打扰服务器
+      if (oldest !== undefined && from >= oldest - 60_000) return;
+      this.lastAttempt.set(hostId, now);
       const { stdout } = await this.pool.execSh(hostId, SAR_SCRIPT, SAR_TIMEOUT_MS);
       const samples = sarRowsToSamples(parseSarRows(stdout), from, to, now);
       if (samples.length > 0) await this.metrics.appendMany(hostId, samples);
     } catch {
       // sar 缺失 / 主机离线:静默跳过
+    } finally {
+      this.inFlight.delete(hostId);
     }
   }
 }

@@ -85,7 +85,13 @@ export interface HostStatus {
   cores?: number;
   cpuPercent?: number;
   memPercent?: number;
+  memUsedBytes?: number;
+  memTotalBytes?: number;
   diskPercent?: number;
+  diskUsedBytes?: number;
+  diskTotalBytes?: number;
+  /** 缓存的探测模式(减少 Windows 主机重复探测失败)。 */
+  probeMode?: 'posix' | 'windows';
   /** 实时接收速率(字节/秒)。 */
   netRxBps?: number;
   /** 实时发送速率(字节/秒)。 */
@@ -121,6 +127,8 @@ export interface MetricSample {
   cpu?: number;
   mem?: number;
   disk?: number;
+  netRxBps?: number;
+  netTxBps?: number;
   latencyMs?: number;
   online: boolean;
 }
@@ -131,6 +139,8 @@ export interface MetricPoint {
   cpu?: number;
   mem?: number;
   disk?: number;
+  netRxBps?: number;
+  netTxBps?: number;
   latencyMs?: number;
   online: boolean;
 }
@@ -155,6 +165,37 @@ export interface HostMetricSeries {
   cpu: MetricFieldSummary;
   mem: MetricFieldSummary;
   disk: MetricFieldSummary;
+  netRx?: MetricFieldSummary;
+  netTx?: MetricFieldSummary;
+}
+
+/** 告警事件类型。 */
+export type AlertEventKind = 'offline' | 'recovered' | 'high_cpu' | 'high_mem' | 'high_disk';
+
+/** 告警配置(持久化于 alerts-config.json)。 */
+export interface AlertConfig {
+  enabled: boolean;
+  /** 连续离线多少次触发 offline 告警(默认 2)。 */
+  offlineConsecutive: number;
+  /** CPU 告警阈值百分比(默认 90)。 */
+  cpuThreshold: number;
+  /** CPU 连续超阈值多少次触发 high_cpu(默认 3)。 */
+  cpuConsecutive: number;
+  /** 内存告警阈值百分比(默认 90)。 */
+  memThreshold: number;
+  /** 磁盘告警阈值百分比(默认 85)。 */
+  diskThreshold: number;
+}
+
+/** 告警事件条目。 */
+export interface AlertEvent {
+  id: string;
+  kind: AlertEventKind;
+  hostId: string;
+  hostName: string;
+  message: string;
+  value?: number;
+  timestamp: number;
 }
 
 /** 采集设置(主机侧常驻)。 */

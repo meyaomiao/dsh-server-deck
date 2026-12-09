@@ -1,12 +1,13 @@
 /**
  * 指标探测:POSIX sh 脚本(stdin 交给 /bin/sh -s,不经过登录壳语法)
+ * + 零 sleep 快速增量探针(FAST_PROBE_SCRIPT)
  * + Windows CIM(EncodedCommand,避开 PowerShell 登录壳语法)
  * + 宽容解析器。Linux 主路径读 /proc;无 /proc 时 FreeBSD/OpenBSD 读 sysctl;
- * Darwin 回退 top/vm_stat。网卡计数夹在 CPU 的 sleep 两侧打两次快照。
+ * Darwin 回退 top/vm_stat。同时解析内存与根分区绝对字节数。
  * 任何字段解析失败都置空,由前端显示「—」。
  */
 
-/** 经 HostPool.execSh 喂给 /bin/sh -s。禁止依赖登录壳;禁止 bash/fish 语法。 */
+/** 经 HostPool.execSh 喂给 /bin/sh -s(含 1s 窗口,首采或间隔 >60s 时使用)。禁止依赖登录壳;禁止 bash/fish 语法。 */
 export const PROBE_SCRIPT = [
   'echo "@@OS@@"',
   'uname -s 2>/dev/null',
@@ -73,7 +74,57 @@ export const PROBE_SCRIPT = [
   '  fi',
   'fi',
   'echo "@@DISK@@"',
-  'df -P / 2>/dev/null | tail -n 1',
+  'df -Pk / 2>/dev/null | tail -n 1',
+].join('\n');
+
+/**
+ * 零 sleep 快速 POSIX 探针:只打一次 /proc/stat 与 /proc/net/dev 快照,
+ * 由 MetricRecorder 与上一轮原始计数器做差分算 CPU% 与网速,latencyMs 反映真实 SSH RTT。
+ */
+export const FAST_PROBE_SCRIPT = [
+  'echo "@@UP@@"',
+  'if [ -r /proc/uptime ]; then',
+  '  cat /proc/uptime',
+  'else',
+  '  uptime 2>/dev/null',
+  'fi',
+  'echo "@@NET1@@"',
+  'if [ -r /proc/net/dev ]; then',
+  '  cat /proc/net/dev',
+  'elif command -v netstat >/dev/null 2>&1; then',
+  "  netstat -ibn 2>/dev/null | awk 'NR==1 { for (i=1;i<=NF;i++) { if ($i==\"Ibytes\") ib=i; if ($i==\"Obytes\") ob=i } next } ib>0 && ob>0 && $0 ~ /<Link/ { print \"net\", $1, $ib, $ob }'",
+  'fi',
+  'echo "@@CPU@@"',
+  'if [ -r /proc/stat ]; then',
+  '  read -r _ u1 n1 s1 i1 w1 _rest1 < /proc/stat',
+  '  echo "procstat1 $u1 $n1 $s1 $i1 $w1"',
+  'elif c1=$(sysctl -n kern.cp_time 2>/dev/null) && [ -n "$c1" ]; then',
+  '  echo "cp_time1 $c1"',
+  'else',
+  '  top -l 1 -n 0 2>/dev/null | grep -i "CPU usage" | tail -n 1',
+  'fi',
+  'echo "@@MEM@@"',
+  'if [ -r /proc/meminfo ]; then',
+  '  grep -E "^(MemTotal|MemAvailable|MemFree|Buffers|Cached):" /proc/meminfo',
+  'else',
+  '  vm_stat 2>/dev/null',
+  '  sysctl -n hw.memsize 2>/dev/null',
+  '  phys=$(sysctl -n hw.physmem 2>/dev/null)',
+  '  pgsz=$(sysctl -n hw.pagesize 2>/dev/null)',
+  '  free=$(sysctl -n vm.stats.vm.v_free_count 2>/dev/null)',
+  '  if [ -z "$free" ]; then',
+  '    free=$(sysctl -n vm.uvmexp.free 2>/dev/null)',
+  '  fi',
+  '  inact=$(sysctl -n vm.stats.vm.v_inactive_count 2>/dev/null)',
+  '  if [ -z "$inact" ]; then',
+  '    inact=$(sysctl -n vm.uvmexp.inactive 2>/dev/null)',
+  '  fi',
+  '  if [ -n "$phys" ] && [ -n "$free" ]; then',
+  '    echo "physmem $phys ${pgsz:-4096} $free ${inact:-0}"',
+  '  fi',
+  'fi',
+  'echo "@@DISK@@"',
+  'df -Pk / 2>/dev/null | tail -n 1',
 ].join('\n');
 
 /** sar 回填同样必须走 sh,避免 fish 登录壳把分号当语法错误。 */
@@ -144,13 +195,24 @@ export const WINDOWS_PROBE_COMMAND = [
   encodePowerShell(WINDOWS_PROBE_SCRIPT),
 ].join(' ');
 
+export interface CpuCounters {
+  total: number;
+  idle: number;
+}
+
 export interface ProbeResult {
   osName?: string;
   uptimeText?: string;
   cores?: number;
   cpuPercent?: number;
+  /** 原始 CPU jiffies / ticks 快照,用于零 sleep 跨 tick 差分。 */
+  rawCpu?: CpuCounters;
   memPercent?: number;
+  memUsedBytes?: number;
+  memTotalBytes?: number;
   diskPercent?: number;
+  diskUsedBytes?: number;
+  diskTotalBytes?: number;
   /** 计入接口的累计接收字节(当前快照)。 */
   netRxBytes?: number;
   /** 计入接口的累计发送字节(当前快照)。 */
@@ -161,9 +223,9 @@ export interface ProbeResult {
   netTxBps?: number;
 }
 
-/** POSIX 探针拿不到 CPU 且拿不到内存时,才打 Windows CIM(Linux 零额外 RTT)。 */
+/** POSIX 探针拿不到 CPU/原始计数 且拿不到内存时,才打 Windows CIM(Linux 零额外 RTT)。 */
 export function hasUsefulMetrics(parsed: ProbeResult): boolean {
-  return parsed.cpuPercent !== undefined || parsed.memPercent !== undefined;
+  return parsed.cpuPercent !== undefined || parsed.memPercent !== undefined || parsed.rawCpu !== undefined;
 }
 
 function section(text: string, marker: string): string {
@@ -184,6 +246,14 @@ function pctClamp(n: number): number {
   return Math.max(0, Math.min(100, Math.round(n * 10) / 10));
 }
 
+/** 由两次 CPU 累计快照差分计算使用率百分比;计数器回绕或重启返回 undefined。 */
+export function diffCpuPercent(prev: CpuCounters, curr: CpuCounters): number | undefined {
+  const total = curr.total - prev.total;
+  const idle = curr.idle - prev.idle;
+  if (!Number.isFinite(total) || !Number.isFinite(idle) || total <= 0 || idle < 0) return undefined;
+  return pctClamp((1 - idle / total) * 100);
+}
+
 function meminfoKb(sectionText: string, key: string): number | undefined {
   const m = new RegExp(`^${key}:\\s+(\\d+)`, 'im').exec(sectionText);
   return num(m?.[1]);
@@ -201,33 +271,55 @@ export function formatUptimeSeconds(sec: number): string | undefined {
   return `${String(mins)} min`;
 }
 
-function parseProcstat(cpuSection: string): number | undefined {
-  const m = /procstat\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(cpuSection);
-  if (m === null) return undefined;
-  const vals = m.slice(1).map(Number);
-  if (vals.some((n) => !Number.isFinite(n))) return undefined;
-  const t1 = vals[0]! + vals[1]! + vals[2]! + vals[3]! + vals[4]!;
-  const t2 = vals[5]! + vals[6]! + vals[7]! + vals[8]! + vals[9]!;
-  const idle = vals[8]! - vals[3]!;
-  const total = t2 - t1;
-  if (total <= 0) return undefined;
-  return pctClamp((1 - idle / total) * 100);
+function parseProcstat(cpuSection: string): { percent?: number; raw?: CpuCounters } | undefined {
+  const m2 = /procstat\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(cpuSection);
+  if (m2 !== null) {
+    const vals = m2.slice(1).map(Number);
+    if (vals.some((n) => !Number.isFinite(n))) return undefined;
+    const t1 = vals[0]! + vals[1]! + vals[2]! + vals[3]! + vals[4]!;
+    const t2 = vals[5]! + vals[6]! + vals[7]! + vals[8]! + vals[9]!;
+    const idle = vals[8]! - vals[3]!;
+    const total = t2 - t1;
+    const raw: CpuCounters = { total: t2, idle: vals[8]! };
+    if (total <= 0) return { raw };
+    return { percent: pctClamp((1 - idle / total) * 100), raw };
+  }
+  const m1 = /procstat1\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(cpuSection);
+  if (m1 !== null) {
+    const vals = m1.slice(1).map(Number);
+    if (vals.some((n) => !Number.isFinite(n))) return undefined;
+    const total = vals[0]! + vals[1]! + vals[2]! + vals[3]! + vals[4]!;
+    return { raw: { total, idle: vals[3]! } };
+  }
+  return undefined;
 }
 
-/** FreeBSD/OpenBSD `kern.cp_time`: user nice sys intr idle, 两次样本。 */
-function parseCpTime(cpuSection: string): number | undefined {
-  const line = cpuSection.split('\n').map((l) => l.trim()).find((l) => l.startsWith('cp_time'));
-  if (line === undefined) return undefined;
-  const nums = line.replace(/^cp_time\s+/i, '').split(/[^\d.]+/).filter((p) => p.length > 0).map(Number);
-  if (nums.length < 10 || nums.some((n) => !Number.isFinite(n))) return undefined;
-  const a = nums.slice(0, 5);
-  const b = nums.slice(5, 10);
-  const t1 = a.reduce((s, n) => s + n, 0);
-  const t2 = b.reduce((s, n) => s + n, 0);
-  const idle = b[4]! - a[4]!;
-  const total = t2 - t1;
-  if (total <= 0) return undefined;
-  return pctClamp((1 - idle / total) * 100);
+/** FreeBSD/OpenBSD `kern.cp_time`: user nice sys intr idle, 双样本或单样本(cp_time1)。 */
+function parseCpTime(cpuSection: string): { percent?: number; raw?: CpuCounters } | undefined {
+  const lines = cpuSection.split('\n').map((l) => l.trim());
+  const line2 = lines.find((l) => /^cp_time\s+/i.test(l));
+  if (line2 !== undefined) {
+    const nums = line2.replace(/^cp_time\s+/i, '').split(/[^\d.]+/).filter((p) => p.length > 0).map(Number);
+    if (nums.length < 10 || nums.some((n) => !Number.isFinite(n))) return undefined;
+    const a = nums.slice(0, 5);
+    const b = nums.slice(5, 10);
+    const t1 = a.reduce((s, n) => s + n, 0);
+    const t2 = b.reduce((s, n) => s + n, 0);
+    const idle = b[4]! - a[4]!;
+    const total = t2 - t1;
+    const raw: CpuCounters = { total: t2, idle: b[4]! };
+    if (total <= 0) return { raw };
+    return { percent: pctClamp((1 - idle / total) * 100), raw };
+  }
+  const line1 = lines.find((l) => /^cp_time1\s+/i.test(l));
+  if (line1 !== undefined) {
+    const nums = line1.replace(/^cp_time1\s+/i, '').split(/[^\d.]+/).filter((p) => p.length > 0).map(Number);
+    if (nums.length < 5 || nums.some((n) => !Number.isFinite(n))) return undefined;
+    const a = nums.slice(0, 5);
+    const total = a.reduce((s, n) => s + n, 0);
+    return { raw: { total, idle: a[4]! } };
+  }
+  return undefined;
 }
 
 function parseWinLoad(cpuSection: string): number | undefined {
@@ -237,7 +329,7 @@ function parseWinLoad(cpuSection: string): number | undefined {
   return Number.isFinite(n) ? pctClamp(n) : undefined;
 }
 
-function parsePhysmem(memSection: string): number | undefined {
+function parsePhysmem(memSection: string): { percent: number; usedBytes: number; totalBytes: number } | undefined {
   const m = /physmem\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)/.exec(memSection);
   if (m === null) return undefined;
   const total = Number(m[1]);
@@ -247,7 +339,12 @@ function parsePhysmem(memSection: string): number | undefined {
   if (!Number.isFinite(total) || total <= 0) return undefined;
   const psz = pageSize > 0 ? pageSize : 4096;
   const freeBytes = (freePages + inactPages) * psz;
-  return pctClamp((1 - freeBytes / total) * 100);
+  const usedBytes = Math.max(0, Math.min(total, total - freeBytes));
+  return {
+    percent: pctClamp((1 - freeBytes / total) * 100),
+    usedBytes,
+    totalBytes: total,
+  };
 }
 
 /**
@@ -348,7 +445,7 @@ function applyNet(result: ProbeResult, text: string): void {
   }
 }
 
-/** 解析探针输出。兼容 0.2.2 GNU top/free、/proc、Windows CIM、BSD sysctl。 */
+/** 解析探针输出。兼容 0.2.2 GNU top/free、/proc、零 sleep 快速探针、Windows CIM、BSD sysctl、Darwin。 */
 export function parseProbeOutput(raw: string): ProbeResult {
   const text = raw.replace(/\r/g, '');
   const result: ProbeResult = {};
@@ -383,9 +480,11 @@ export function parseProbeOutput(raw: string): ProbeResult {
   const cpTimeCpu = parseCpTime(cpuSection);
   const winCpu = parseWinLoad(cpuSection);
   if (procCpu !== undefined) {
-    result.cpuPercent = procCpu;
+    if (procCpu.percent !== undefined) result.cpuPercent = procCpu.percent;
+    if (procCpu.raw !== undefined) result.rawCpu = procCpu.raw;
   } else if (cpTimeCpu !== undefined) {
-    result.cpuPercent = cpTimeCpu;
+    if (cpTimeCpu.percent !== undefined) result.cpuPercent = cpTimeCpu.percent;
+    if (cpTimeCpu.raw !== undefined) result.rawCpu = cpTimeCpu.raw;
   } else if (winCpu !== undefined) {
     result.cpuPercent = winCpu;
   } else {
@@ -404,12 +503,18 @@ export function parseProbeOutput(raw: string): ProbeResult {
   const memTotal = meminfoKb(memSection, 'MemTotal');
   const memAvail = meminfoKb(memSection, 'MemAvailable');
   if (memTotal !== undefined && memTotal > 0 && memAvail !== undefined) {
-    result.memPercent = pctClamp(((memTotal - memAvail) / memTotal) * 100);
+    const usedKb = Math.max(0, memTotal - memAvail);
+    result.memPercent = pctClamp((usedKb / memTotal) * 100);
+    result.memTotalBytes = memTotal * 1024;
+    result.memUsedBytes = usedKb * 1024;
   } else if (memTotal !== undefined && memTotal > 0) {
     const memFree = meminfoKb(memSection, 'MemFree') ?? 0;
     const buffers = meminfoKb(memSection, 'Buffers') ?? 0;
     const cached = meminfoKb(memSection, 'Cached') ?? 0;
-    result.memPercent = pctClamp(((memTotal - memFree - buffers - cached) / memTotal) * 100);
+    const usedKb = Math.max(0, memTotal - memFree - buffers - cached);
+    result.memPercent = pctClamp((usedKb / memTotal) * 100);
+    result.memTotalBytes = memTotal * 1024;
+    result.memUsedBytes = usedKb * 1024;
   } else {
     const freeLine = /^Mem:\s+(\d+)\s+(\d+)\s+(\d+)(?:\s+\d+\s+\d+\s+(\d+))?/im.exec(memSection);
     if (freeLine !== null) {
@@ -417,20 +522,30 @@ export function parseProbeOutput(raw: string): ProbeResult {
       const used = Number(freeLine[2]);
       const available = freeLine[4] !== undefined ? Number(freeLine[4]) : undefined;
       if (total > 0) {
-        const usedPct = available !== undefined ? ((total - available) / total) * 100 : (used / total) * 100;
-        result.memPercent = pctClamp(usedPct);
+        const usedVal = available !== undefined ? Math.max(0, total - available) : Math.max(0, used);
+        result.memPercent = pctClamp((usedVal / total) * 100);
+        result.memTotalBytes = total * 1024 * 1024;
+        result.memUsedBytes = usedVal * 1024 * 1024;
       }
     } else {
-      const physPct = parsePhysmem(memSection);
-      if (physPct !== undefined) {
-        result.memPercent = physPct;
+      const phys = parsePhysmem(memSection);
+      if (phys !== undefined) {
+        result.memPercent = phys.percent;
+        result.memUsedBytes = phys.usedBytes;
+        result.memTotalBytes = phys.totalBytes;
       } else {
         const totalBytes = num(/hw\.memsize|^(\d+)$/m.exec(memSection.split('\n').slice(-1)[0]?.trim() ?? '')?.[1]);
         const pagesFree = num(/Pages free:\s+(\d+)/.exec(memSection)?.[1]);
         const pagesInactive = num(/Pages inactive:\s+(\d+)/.exec(memSection)?.[1]);
-        const pageSize = 16384;
+        const pageSizeMatch = /page size of (\d+) bytes/i.exec(memSection);
+        const parsedPageSize = pageSizeMatch !== null ? Number(pageSizeMatch[1]) : undefined;
+        const pageSize = parsedPageSize !== undefined && Number.isFinite(parsedPageSize) && parsedPageSize > 0
+          ? parsedPageSize
+          : 16384;
         if (totalBytes !== undefined && totalBytes > 0 && pagesFree !== undefined) {
           const freeBytes = (pagesFree + (pagesInactive ?? 0)) * pageSize;
+          result.memTotalBytes = totalBytes;
+          result.memUsedBytes = Math.max(0, Math.min(totalBytes, totalBytes - freeBytes));
           result.memPercent = pctClamp((1 - freeBytes / totalBytes) * 100);
         }
       }
@@ -440,8 +555,19 @@ export function parseProbeOutput(raw: string): ProbeResult {
   const diskSection = section(text, '@@DISK@@');
   const dfLine = diskSection.split('\n').map((l) => l.trim()).find((l) => /\d+%/.test(l));
   if (dfLine !== undefined) {
-    const capNum = /(\d+)%/.exec(dfLine);
-    if (capNum !== null) result.diskPercent = pctClamp(Number(capNum[1]));
+    const dfMatch = /(\d+)\s+(\d+)\s+(\d+)\s+(\d+)%/.exec(dfLine);
+    if (dfMatch !== null) {
+      const totalK = Number(dfMatch[1]);
+      const usedK = Number(dfMatch[2]);
+      result.diskPercent = pctClamp(Number(dfMatch[4]));
+      if (Number.isFinite(totalK) && totalK > 0 && Number.isFinite(usedK) && usedK >= 0) {
+        result.diskTotalBytes = totalK * 1024;
+        result.diskUsedBytes = usedK * 1024;
+      }
+    } else {
+      const capNum = /(\d+)%/.exec(dfLine);
+      if (capNum !== null) result.diskPercent = pctClamp(Number(capNum[1]));
+    }
   }
 
   applyNet(result, text);

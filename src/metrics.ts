@@ -123,9 +123,9 @@ function avg(nums: number[]): number | undefined {
 
 function avgPoint(t: number, group: MetricSample[]): MetricPoint {
   const online = group.filter((s) => s.online);
-  const pick = (field: 'cpu' | 'mem' | 'disk' | 'latencyMs'): number | undefined =>
+  const pick = (field: 'cpu' | 'mem' | 'disk' | 'netRxBps' | 'netTxBps' | 'latencyMs'): number | undefined =>
     avg(online.map((s) => s[field]).filter((n): n is number => n !== undefined));
-  return {
+  const point: MetricPoint = {
     t,
     cpu: pick('cpu'),
     mem: pick('mem'),
@@ -133,6 +133,11 @@ function avgPoint(t: number, group: MetricSample[]): MetricPoint {
     latencyMs: pick('latencyMs'),
     online: online.length > 0,
   };
+  const netRxBps = pick('netRxBps');
+  const netTxBps = pick('netTxBps');
+  if (netRxBps !== undefined) point.netRxBps = netRxBps;
+  if (netTxBps !== undefined) point.netTxBps = netTxBps;
+  return point;
 }
 
 /** 按 bucket 对齐;空桶省略,前端按时间间隔断开折线。 */
@@ -156,7 +161,7 @@ export function rollup(samples: MetricSample[], from: number, to: number, bucket
 
 export function summarizeField(
   samples: readonly MetricSample[],
-  field: 'cpu' | 'mem' | 'disk',
+  field: 'cpu' | 'mem' | 'disk' | 'netRxBps' | 'netTxBps',
 ): MetricFieldSummary {
   const vals: number[] = [];
   let latest: number | undefined;
@@ -194,6 +199,8 @@ export function buildSeries(
     cpu: summarizeField(samples, 'cpu'),
     mem: summarizeField(samples, 'mem'),
     disk: summarizeField(samples, 'disk'),
+    netRx: summarizeField(samples, 'netRxBps'),
+    netTx: summarizeField(samples, 'netTxBps'),
   };
 }
 

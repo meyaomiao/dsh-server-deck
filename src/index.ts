@@ -22,6 +22,7 @@ import { HostStore } from './server/store.ts';
 import { MetricStore } from './server/metric-store.ts';
 import { MetricRecorder } from './server/recorder.ts';
 import { SarBackfill } from './server/backfill.ts';
+import { AlertTracker } from './server/alerts.ts';
 import { registerExecTools } from './server/exec-tools.ts';
 
 /** Cordis 插件名,loader 诊断使用。 */
@@ -35,13 +36,18 @@ export function apply(ctx: Context): void {
   const connection = ctx.get('connection') as RequestConnection | undefined;
   const store = new HostStore();
   const metrics = new MetricStore();
+  const alerts = new AlertTracker();
   const pool = new HostPool(
     (id) => store.get(id),
     (id) => store.getSecret(id),
   );
-  const recorder = new MetricRecorder(store, pool, metrics);
+  const recorder = new MetricRecorder(store, pool, metrics, alerts);
   const backfill = new SarBackfill(pool, metrics);
   let disposed = false;
+
+  void alerts.load().catch((error) => {
+    console.warn('[server-deck] 告警配置加载失败(将使用默认阈值):', error);
+  });
 
   void (async () => {
     try {
@@ -61,6 +67,7 @@ export function apply(ctx: Context): void {
     disposed = true;
     recorder.stop();
     pool.closeAll();
+    void metrics.flushAll().catch(() => { /* 忽略卸载写盘错误 */ });
   }, 'server-deck: dispose connections');
 
   ctx.effect(() => {
@@ -68,7 +75,7 @@ export function apply(ctx: Context): void {
       kind: 'prefix' as const,
       path: '/server-deck/api',
       auth: 'required' as const,
-      handler: createApiRouter(store, pool, metrics, recorder, backfill, connection),
+      handler: createApiRouter(store, pool, metrics, recorder, backfill, connection, undefined, alerts),
     };
     return ctx.webServer.register(route);
   }, 'server-deck: rest api');
@@ -82,7 +89,7 @@ export function apply(ctx: Context): void {
     };
   }, 'server-deck: pty upgrade route');
 
-  registerExecTools(ctx as Parameters<typeof registerExecTools>[0], store, pool, recorder);
+  registerExecTools(ctx as Parameters<typeof registerExecTools>[0], store, pool, recorder, metrics, alerts);
 }
 
 export { inject, name };

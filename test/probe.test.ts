@@ -4,9 +4,11 @@ import {
   parseProbeOutput,
   hasUsefulMetrics,
   encodePowerShell,
+  diffCpuPercent,
   WINDOWS_PROBE_COMMAND,
   WINDOWS_PROBE_SCRIPT,
   PROBE_SCRIPT,
+  FAST_PROBE_SCRIPT,
   isCountedNetIface,
 } from '../src/server/probe.ts';
 
@@ -279,5 +281,63 @@ test('探针脚本含网卡双快照且 Windows CIM 含网卡计数', () => {
   assert.equal(PROBE_SCRIPT.includes('@@NET1@@'), true);
   assert.equal(PROBE_SCRIPT.includes('@@NET2@@'), true);
   assert.equal(PROBE_SCRIPT.includes('/proc/net/dev'), true);
+  assert.equal(PROBE_SCRIPT.includes('df -Pk /'), true);
   assert.equal(WINDOWS_PROBE_SCRIPT.includes('Win32_PerfRawData_Tcpip_NetworkInterface'), true);
+});
+
+test('FAST_PROBE_SCRIPT 零 sleep 且解析绝对容量与原始 CPU 计数', () => {
+  assert.equal(FAST_PROBE_SCRIPT.includes('sleep'), false);
+  assert.equal(FAST_PROBE_SCRIPT.includes('/proc/stat'), true);
+  assert.equal(FAST_PROBE_SCRIPT.includes('/proc/net/dev'), true);
+  assert.equal(FAST_PROBE_SCRIPT.includes('/proc/meminfo'), true);
+  assert.equal(FAST_PROBE_SCRIPT.includes('df -Pk /'), true);
+
+  const fastLinux = [
+    '@@UP@@', '86400.0 172800.0',
+    '@@NET1@@',
+    '  eth0: 50000 10 0 0 0 0 0 0 80000 10 0 0 0 0 0 0',
+    '@@CPU@@',
+    'procstat1 1000 0 500 8500 0',
+    '@@MEM@@',
+    'MemTotal:        16777216 kB',
+    'MemAvailable:     6710886 kB',
+    '@@DISK@@',
+    '/dev/vda1       104857600  41943040  62914560  40% /',
+  ].join('\n');
+
+  const r1 = parseProbeOutput(fastLinux);
+  assert.equal(hasUsefulMetrics(r1), true);
+  assert.deepEqual(r1.rawCpu, { total: 10000, idle: 8500 });
+  assert.equal(r1.cpuPercent, undefined);
+  assert.equal(r1.memTotalBytes, 16777216 * 1024);
+  assert.equal(r1.memUsedBytes, (16777216 - 6710886) * 1024);
+  assert.equal(r1.diskTotalBytes, 104857600 * 1024);
+  assert.equal(r1.diskUsedBytes, 41943040 * 1024);
+  assert.equal(r1.netRxBytes, 50000);
+  assert.equal(r1.netTxBytes, 80000);
+
+  // 差分计算 CPU%
+  assert.equal(diffCpuPercent({ total: 10000, idle: 8500 }, { total: 11000, idle: 9250 }), 25);
+  // 重启回绕返回 undefined
+  assert.equal(diffCpuPercent({ total: 10000, idle: 8500 }, { total: 500, idle: 400 }), undefined);
+
+  // 跨平台绝对容量:Windows / FreeBSD / Darwin
+  const win = parseProbeOutput(WINDOWS_OUT);
+  assert.equal(win.memTotalBytes, 33410932 * 1024);
+  assert.equal(win.memUsedBytes, (33410932 - 18645628) * 1024);
+  assert.equal(win.diskTotalBytes, 975391740 * 1024);
+  assert.equal(win.diskUsedBytes, 146911732 * 1024);
+
+  const bsd = parseProbeOutput(FREEBSD_OUT);
+  assert.equal(bsd.memTotalBytes, 8589934592);
+  assert.equal(bsd.memUsedBytes, 8589934592 - (524288 + 131072) * 4096);
+  assert.equal(bsd.diskTotalBytes, 200000000 * 1024);
+  assert.equal(bsd.diskUsedBytes, 80000000 * 1024);
+  assert.deepEqual(bsd.rawCpu, { total: 1200, idle: 900 });
+
+  const darwin = parseProbeOutput(DARWIN_OUT);
+  assert.equal(darwin.memTotalBytes, 17179869184);
+  assert.equal(darwin.memUsedBytes, 17179869184 - (98765 + 234567) * 16384);
+  assert.equal(darwin.diskTotalBytes, 4943847952 * 1024);
+  assert.equal(darwin.diskUsedBytes, 123456789 * 1024);
 });

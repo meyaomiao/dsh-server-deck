@@ -1,11 +1,8 @@
 /* Import planning is read-only. Only confirm() may call the store's mutation methods. */
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { HostEntry, HostInput, ImportCandidate, ImportConfirmation, ImportPreview, ImportResult } from '../types.ts';
 import { assertJumpTarget, normalizeInput } from './store.ts';
-import { parseSshConfig, type SshConfigCandidate } from './sshconfig.ts';
+import { parseSshConfig, readSshConfigFile, type ExpandedSshConfig, type SshConfigCandidate } from './sshconfig.ts';
 
 /** No load/getSecret is needed by an importer, including during preview. */
 export interface ImportStore {
@@ -70,11 +67,11 @@ function sections(text: string): Array<{ text: string; names: string[]; badPort:
 }
 
 /** Construct the entire candidate graph before writing any host. */
-function planImport(text: string, hosts: readonly HostEntry[]): Plan {
+function planImport(text: string, hosts: readonly HostEntry[], extraWarnings: readonly string[] = []): Plan {
   const nodes = new Map<string, Node>();
   const endpoints = new Map<string, Node>();
   const aliases = new Map<string, Set<Node>>();
-  const warnings: string[] = [];
+  const warnings: string[] = [...extraWarnings];
   const addAlias = (alias: string, node: Node): void => {
     const key = alias.toLowerCase();
     const values = aliases.get(key) ?? new Set<Node>();
@@ -325,14 +322,16 @@ async function execute(store: ImportStore, plan: Plan, request: ImportConfirmati
 /** Only reads config for preview; confirm serializes writes and re-reads after acquiring the lock. */
 export function createSshImporter(
   store: ImportStore,
-  readConfig: () => Promise<string> = () => readFile(join(homedir(), '.ssh', 'config'), 'utf8'),
+  readConfig: () => Promise<string | ExpandedSshConfig> = () => readSshConfigFile(),
   onUpdated?: (id: string) => void,
 ): { preview(): Promise<ImportPreview>; confirm(request: ImportConfirmation): Promise<ImportResult> } {
   let writing = false;
   const readPlan = async (): Promise<Plan> => {
-    let text: string;
-    try { text = await readConfig(); } catch { throw failure('无法读取 SSH 配置，请检查配置文件是否存在且可读'); }
-    return planImport(text, store.list());
+    let loaded: string | ExpandedSshConfig;
+    try { loaded = await readConfig(); } catch { throw failure('无法读取 SSH 配置，请检查配置文件是否存在且可读'); }
+    const text = typeof loaded === 'string' ? loaded : loaded.text;
+    const warnings = typeof loaded === 'string' ? [] : loaded.warnings;
+    return planImport(text, store.list(), warnings);
   };
   return {
     async preview() { return (await readPlan()).preview; },
