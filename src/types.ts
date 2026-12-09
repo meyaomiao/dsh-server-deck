@@ -85,7 +85,12 @@ export interface HostStatus {
   cores?: number;
   cpuPercent?: number;
   memPercent?: number;
+  memUsedBytes?: number;
+  memTotalBytes?: number;
   diskPercent?: number;
+  diskUsedBytes?: number;
+  diskTotalBytes?: number;
+  probeMode?: 'posix' | 'windows';
   /** 实时接收速率(字节/秒)。 */
   netRxBps?: number;
   /** 实时发送速率(字节/秒)。 */
@@ -121,6 +126,8 @@ export interface MetricSample {
   cpu?: number;
   mem?: number;
   disk?: number;
+  netRxBps?: number;
+  netTxBps?: number;
   latencyMs?: number;
   online: boolean;
 }
@@ -131,6 +138,8 @@ export interface MetricPoint {
   cpu?: number;
   mem?: number;
   disk?: number;
+  netRxBps?: number;
+  netTxBps?: number;
   latencyMs?: number;
   online: boolean;
 }
@@ -155,6 +164,8 @@ export interface HostMetricSeries {
   cpu: MetricFieldSummary;
   mem: MetricFieldSummary;
   disk: MetricFieldSummary;
+  netRx?: MetricFieldSummary;
+  netTx?: MetricFieldSummary;
 }
 
 /** 采集设置(主机侧常驻)。 */

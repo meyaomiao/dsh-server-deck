@@ -132,3 +132,19 @@ test('ensureStyles recreates removed styles in the same module and remains idemp
     f.restore();
   }
 });
+
+test('styles eliminate hardcoded dark-only rules for light/dark parity', async () => {
+  const f = await fixture();
+  try {
+    f.ensureStyles();
+    const css = f.document.getElementById(STYLE_ID)!.textContent;
+    assert.doesNotMatch(css, /filter\s*:\s*brightness\(1\.15\)/, 'no brightness filter washing out light buttons');
+    assert.doesNotMatch(css, /(?<!prefers-)color-scheme\s*:\s*dark/, 'no dark color-scheme lock on inputs');
+    assert.doesNotMatch(css, /#79c0ff/i, 'no hardcoded light-on-dark tag color');
+    assert.doesNotMatch(css, /rgba\(230,\s*237,\s*243/, 'no invisible crosshair on light mode');
+    assert.match(css, /--dsw-alias-interactive-bg-hover/, 'uses DSH hover token');
+    assert.match(css, /--dsw-alias-brand-primary/, 'uses DSH brand token');
+  } finally {
+    f.restore();
+  }
+});

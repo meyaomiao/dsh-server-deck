@@ -7,8 +7,8 @@
  * 静默降级成抽屉)。因此这里改为:
  *   - 形态〇(DSH 0.1.5+):`ctx.inject(['sidebarRightTabs'])` 等官方原生
  *     右侧栏服务 → 注册 tab 类型(kind `server-deck`)+ `sidebar.right.pane.tab`
- *     / `.title` 座位挂内容体。参照 better-sidebar 0.19 的 native/index.ts:
- *     座位声明早于服务 provide,不能靠声明触发,必须等服务本身。
+ *     / `.title` 座位挂内容体。NativeBody 消费 `useTabInfo().tab.visible` 在侧栏
+ *     收起/非激活时自动暂停轮询;NativeTitle 订阅响应式徽标显示离线数/在线绿点。
  *   - 形态一(旧宿主):外层插件无强制 inject,内层用
  *     `ctx.plugin({inject:['betterSidebar']})` 动态子插件,由 cordis 原生等待
  *     服务就绪(better-sidebar 未安装时该 fiber 永远 INACTIVE,静默无害)。
@@ -22,8 +22,16 @@
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ServerDeckApp } from './app.tsx';
+import {
+  NativeTitle,
+  resolveNativeTabVisible,
+  type NativeTabInfo,
+  type UseTabInfoHook,
+} from './badge-store.ts';
 import { loadPanelWidth, savePanelWidth } from './config.ts';
 import { ensureStyles } from './styles.ts';
+
+export { NativeTitle, resolveNativeTabVisible, type NativeTabInfo, type UseTabInfoHook };
 
 export const TAB_ID = 'server-deck:servers';
 
@@ -102,14 +110,10 @@ function serverIcon(size: number = 16): React.ReactNode {
   );
 }
 
-/** 原生座位的内容体:框架注入 sessionId,这里恒可见(仅活动 pane 渲染)。 */
-function NativeBody(): React.ReactNode {
-  return createElement(ServerDeckApp, { visible: true });
-}
-
-/** 原生座位的标签标题:静态文案,忽略框架 props。 */
-function NativeTitle(): React.ReactNode {
-  return '服务器';
+/** 原生座位的内容体:消费 props.useTabInfo().tab.visible,侧栏收起或切走时暂停轮询。 */
+export function NativeBody(props: { useTabInfo?: UseTabInfoHook }): React.ReactNode {
+  const visible = resolveNativeTabVisible(props?.useTabInfo);
+  return createElement(ServerDeckApp, { visible });
 }
 
 export function mountServerDeck(ctx: MountCtx): () => void {
@@ -327,10 +331,10 @@ function mountStandalone(): () => void {
   panel.style.cssText = [
     'pointer-events:auto', 'width:100%', 'height:100%', 'position:relative',
     'display:flex', 'flex-direction:column',
-    'background:var(--dsw-alias-bg-layer-1,#16181d)',
-    'border-left:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2))',
-    'box-shadow:-12px 0 32px rgba(0,0,0,.22)',
-    'color:var(--dsw-alias-label-primary,#e6edf3)',
+    'background:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,Canvas))',
+    'border-left:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.22))',
+    'box-shadow:-12px 0 32px rgba(0,0,0,.18)',
+    'color:var(--dsw-alias-label-primary,CanvasText)',
     "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",
   ].join(';');
   host.appendChild(panel);
@@ -346,8 +350,8 @@ function mountStandalone(): () => void {
   toggle.style.cssText = [
     'position:absolute', 'left:-13px', 'top:50%', 'transform:translateY(-50%)', 'z-index:5',
     'width:26px', 'height:52px', 'border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.25))',
-    'border-radius:8px', 'background:var(--dsw-alias-bg-layer-2,#1c1f26)',
-    'color:var(--dsw-alias-label-secondary,#9aa1ab)', 'cursor:pointer', 'font-size:14px', 'padding:0',
+    'border-radius:8px', 'background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,Canvas))',
+    'color:var(--dsw-alias-label-secondary,CanvasText)', 'cursor:pointer', 'font-size:14px', 'padding:0',
   ].join(';');
   panel.appendChild(toggle);
 
@@ -359,8 +363,8 @@ function mountStandalone(): () => void {
     'position:fixed', 'right:0', 'top:50%', 'transform:translateY(-50%)', 'z-index:41',
     'writing-mode:vertical-rl', 'padding:16px 7px', 'letter-spacing:.18em', 'font-size:12px',
     'border:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.25))', 'border-right:none',
-    'border-radius:10px 0 0 10px', 'background:var(--dsw-alias-bg-layer-2,#1c1f26)',
-    'color:var(--dsw-alias-label-secondary,#9aa1ab)', 'cursor:pointer', 'display:none', 'pointer-events:auto',
+    'border-radius:10px 0 0 10px', 'background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,Canvas))',
+    'color:var(--dsw-alias-label-secondary,CanvasText)', 'cursor:pointer', 'display:none', 'pointer-events:auto',
   ].join(';');
   document.body.appendChild(edge);
 
