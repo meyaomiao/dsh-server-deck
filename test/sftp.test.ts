@@ -16,7 +16,9 @@ import {
   SFTP_MAX_READ_BYTES,
   buildContentDisposition,
   formatPermissions,
+  handleSftpDownload,
   normalizeRemotePath,
+  openSftp,
   registerSftpTools,
   sanitizeUploadFilename,
 } from '../src/server/sftp.ts';
@@ -512,4 +514,41 @@ test('apply(ctx) registers SFTP AI tools and stops tunnels on plugin dispose', a
 
   for (const fn of [...cleanups].reverse()) fn();
   assert.equal(stopAll.mock.callCount(), 1);
+});
+
+test('openSftp attaches error guard and handleSftpDownload closes sftp on sync createReadStream throw', async () => {
+  const fsMap = seedFs();
+  const sftp = new MockSftp(fsMap);
+  sftp.createReadStream = () => {
+    throw new Error('sync stream init failure');
+  };
+  const pool = {
+    connect: async () => ({
+      sftp(cb: (err?: Error, wrapper?: SFTPWrapper) => void) {
+        queueMicrotask(() => cb(undefined, sftp as unknown as SFTPWrapper));
+      },
+    }),
+  } as unknown as HostPool;
+
+  // 1) Emitting 'error' on opened SFTPWrapper must not throw uncaught exception.
+  const opened = await openSftp(pool, 'srv_1');
+  assert.doesNotThrow(() => opened.emit('error', new Error('fatal SFTP protocol error')));
+  opened.end();
+
+  // 2) Synchronous throw inside createReadStream still closes sftp cleanly.
+  const sftp2 = new MockSftp(fsMap);
+  sftp2.createReadStream = () => {
+    throw new Error('sync stream init failure');
+  };
+  const pool2 = {
+    connect: async () => ({
+      sftp(cb: (err?: Error, wrapper?: SFTPWrapper) => void) {
+        queueMicrotask(() => cb(undefined, sftp2 as unknown as SFTPWrapper));
+      },
+    }),
+  } as unknown as HostPool;
+
+  const fakeRes = new EventEmitter() as unknown as import('node:http').ServerResponse;
+  await assert.rejects(() => handleSftpDownload(fakeRes, pool2, 'srv_1', '/home/ubuntu/zebra.txt'), /sync stream init failure/);
+  assert.equal(sftp2.ended, true);
 });

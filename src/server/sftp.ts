@@ -192,6 +192,10 @@ export async function openSftp(pool: HostPool, hostId: string): Promise<SFTPWrap
     try {
       conn.sftp((error, sftp) => {
         clearTimeout(timer);
+        if (sftp !== undefined) {
+          // 防止 ssh2 SFTPWrapper 触发致命协议 error 时因无监听器导致宿主进程未捕获异常崩溃。
+          sftp.on('error', () => { /* 由具体请求回调或流错误事件处理 */ });
+        }
         if (settled) {
           try { sftp?.end(); } catch { /* ignore */ }
           return;
@@ -565,72 +569,69 @@ export async function handleSftpDownload(
     try { sftp.end(); } catch { /* ignore */ }
   };
 
-  let remotePath: string;
-  let stats: Stats;
   try {
-    remotePath = await resolvePathOnSftp(sftp, rawPath);
-    stats = await sftpStat(sftp, remotePath);
+    const remotePath = await resolvePathOnSftp(sftp, rawPath);
+    const stats = await sftpStat(sftp, remotePath);
     if (entryKindFromStats(stats.mode, stats) === 'dir') {
       throw httpError(400, '无法直接下载目录');
     }
-  } catch (error) {
-    closeSftp();
-    throw error;
-  }
 
-  await new Promise<void>((resolve, reject) => {
-    const stream = sftp.createReadStream(remotePath);
-    let headersSent = false;
-    let settled = false;
-    const done = (err?: unknown): void => {
-      if (settled) return;
-      settled = true;
-      closeSftp();
-      if (err !== undefined) reject(err);
-      else resolve();
-    };
-
-    const sendHeaders = (): void => {
-      if (headersSent) return;
-      headersSent = true;
-      const headers: Record<string, string> = {
-        'content-type': 'application/octet-stream',
-        'content-disposition': buildContentDisposition(remotePath),
-        'cache-control': 'no-store',
+    await new Promise<void>((resolve, reject) => {
+      const stream = sftp.createReadStream(remotePath);
+      let headersSent = false;
+      let settled = false;
+      const done = (err?: unknown): void => {
+        if (settled) return;
+        settled = true;
+        closeSftp();
+        if (err !== undefined) reject(err);
+        else resolve();
       };
-      if (typeof stats.size === 'number' && Number.isFinite(stats.size) && stats.size > 0) {
-        headers['content-length'] = String(stats.size);
-      }
-      res.writeHead(200, headers);
-    };
 
-    stream.once('data', (firstChunk: Buffer | string) => {
-      if (settled) return;
-      sendHeaders();
-      stream.pause();
-      stream.unshift(firstChunk);
-      stream.pipe(res);
-    });
-    stream.once('end', () => {
-      if (!headersSent && !settled) {
+      const sendHeaders = (): void => {
+        if (headersSent) return;
+        headersSent = true;
+        const headers: Record<string, string> = {
+          'content-type': 'application/octet-stream',
+          'content-disposition': buildContentDisposition(remotePath),
+          'cache-control': 'no-store',
+        };
+        if (typeof stats.size === 'number' && Number.isFinite(stats.size) && stats.size > 0) {
+          headers['content-length'] = String(stats.size);
+        }
+        res.writeHead(200, headers);
+      };
+
+      stream.once('data', (firstChunk: Buffer | string) => {
+        if (settled) return;
         sendHeaders();
-        res.end();
-      }
-    });
-    stream.on('error', (err: Error) => {
-      if (!headersSent) {
-        done(mapSftpError(err, '下载文件失败'));
-      } else {
-        res.destroy(err);
+        stream.pause();
+        stream.unshift(firstChunk);
+        stream.pipe(res);
+      });
+      stream.once('end', () => {
+        if (!headersSent && !settled) {
+          sendHeaders();
+          res.end();
+        }
+      });
+      stream.on('error', (err: Error) => {
+        if (!headersSent) {
+          done(mapSftpError(err, '下载文件失败'));
+        } else {
+          res.destroy(err);
+          done();
+        }
+      });
+      res.on('finish', () => done());
+      res.on('close', () => {
+        stream.destroy();
         done();
-      }
+      });
     });
-    res.on('finish', () => done());
-    res.on('close', () => {
-      stream.destroy();
-      done();
-    });
-  });
+  } finally {
+    closeSftp();
+  }
 }
 
 /** 创建远端目录。 */

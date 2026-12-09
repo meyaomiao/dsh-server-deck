@@ -278,8 +278,8 @@ export function parseDisksSection(sectionText: string): InspectDisk[] {
 /** 脱敏进程命令行中可能出现的明文密码/令牌参数，防止排障输出泄露敏感凭据。 */
 function sanitizeProcessCommand(raw: string): string {
   const redacted = raw
-    .replace(/(--?(?:password|passwd|passphrase|secret|token|api[-_]?key)\s*[=\s]\s*)([^\s'"]+)/gi, '$1***')
-    .replace(/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY)=)([^\s'"]+)/g, '$1***');
+    .replace(/(--?(?:password|passwd|passphrase|secret|token|api[-_]?key)\s*[=\s]\s*)(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi, '$1***')
+    .replace(/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY)=)(?:"[^"]*"|'[^']*'|[^\s'"]+)/g, '$1***');
   return redacted.length > 200 ? `${redacted.slice(0, 197)}...` : redacted;
 }
 

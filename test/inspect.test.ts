@@ -33,8 +33,8 @@ const LINUX_SAMPLE = [
   'overlay        overlay      51474912  10000000  41474912      20% /var/lib/docker/overlay2/abc/merged',
   'tmpfs          tmpfs         2097152   1887436    209716      90% /mnt/ramcache',
   '@@INSP_TOP_CPU@@',
-  ' 1234 postgres 48.2  6.5 /usr/lib/postgresql/16/bin/postgres --password=supersecret -D /var/lib/postgresql',
-  ' 2345 node     19.5  4.1 node server.js API_KEY=sk-123456',
+  ' 1234 postgres 48.2  6.5 /usr/lib/postgresql/16/bin/postgres --password="super secret" -D /var/lib/postgresql',
+  " 2345 node     19.5  4.1 node server.js API_KEY='sk-123456' --token \"tok value\"",
   '@@INSP_TOP_MEM@@',
   ' 1234 postgres 48.2  6.5 /usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql',
   ' 3456 java      2.1 24.8 java -Xmx2g -jar app.jar',
@@ -79,14 +79,16 @@ test('parseInspectOutput parses Linux disks, noise filtering, secret redaction, 
   assert.equal(report.disks[0]!.usePercent, 88);
   assert.equal(report.disks[0]!.totalBytes, 51474912 * 1024);
 
-  // Top CPU/MEM processes + command credential redaction
+  // Top CPU/MEM processes + command credential redaction (including single/double-quoted values)
   assert.equal(report.topCpu.length, 2);
   assert.equal(report.topCpu[0]!.pid, 1234);
   assert.equal(report.topCpu[0]!.cpu, 48.2);
-  assert.equal(report.topCpu[0]!.command.includes('supersecret'), false);
+  assert.equal(report.topCpu[0]!.command.includes('super secret'), false);
   assert.equal(report.topCpu[0]!.command.includes('--password=***'), true);
   assert.equal(report.topCpu[1]!.command.includes('sk-123456'), false);
   assert.equal(report.topCpu[1]!.command.includes('API_KEY=***'), true);
+  assert.equal(report.topCpu[1]!.command.includes('tok value'), false);
+  assert.equal(report.topCpu[1]!.command.includes('--token ***'), true);
 
   assert.equal(report.topMem[1]!.pid, 3456);
   assert.equal(report.topMem[1]!.mem, 24.8);
@@ -116,7 +118,8 @@ test('parseInspectOutput parses Linux disks, noise filtering, secret redaction, 
   assert.match(report.aiSummary, /\[HIGH\]/);
   assert.match(report.aiSummary, /certbot\.service/);
   assert.match(report.aiSummary, /worker-1/);
-  assert.equal(report.aiSummary.includes('supersecret'), false);
+  assert.equal(report.aiSummary.includes('super secret'), false);
+  assert.equal(report.aiSummary.includes('tok value'), false);
 });
 
 test('parseDisksSection keeps container root overlay and parses netstat/lsof ports', () => {
