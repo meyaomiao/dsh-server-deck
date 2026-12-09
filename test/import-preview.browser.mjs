@@ -114,23 +114,23 @@ async function fixture(t, options = {}) {
   });
   await page.goto('http://server-deck.test/');
   await page.addScriptTag({ content: script });
-  await page.getByRole('button', { name: '⤓ 导入', exact: true }).waitFor();
+  await page.getByRole('button', { name: '导入', exact: true }).waitFor();
   return { page, state };
 }
 async function open(page) {
-  await page.getByRole('button', { name: '⤓ 导入', exact: true }).click();
+  await page.getByRole('button', { name: '导入', exact: true }).click();
   await page.getByText('检测到', { exact: false }).waitFor();
 }
 
 test('first click only previews; cancel during detection and after preview never writes', async (t) => {
   const gate = deferred();
   const { page, state } = await fixture(t, { previewGate: gate });
-  await page.getByRole('button', { name: '⤓ 导入', exact: true }).click();
+  await page.getByRole('button', { name: '导入', exact: true }).click();
   await state.previewStarted.promise;
   assert.equal(await page.getByRole('button', { name: '确认导入', exact: true }).isDisabled(), true);
   await page.getByRole('button', { name: '取消', exact: true }).click();
   gate.resolve();
-  await page.getByRole('button', { name: '⤓ 导入', exact: true }).waitFor();
+  await page.getByRole('button', { name: '导入', exact: true }).waitFor();
   await open(page);
   assert.equal(await page.getByRole('checkbox', { name: 'one', exact: true }).isChecked(), true);
   assert.equal(await page.getByRole('checkbox', { name: 'two', exact: true }).isChecked(), true);
@@ -235,7 +235,7 @@ test('380px preview shows actionable rows, disabled reasons and confirmation tot
 test('read and partial write errors are visible; preview fits a narrow panel', async (t) => {
   const { page, state } = await fixture(t, { failName: 'two' });
   state.readError = true;
-  await page.getByRole('button', { name: '⤓ 导入', exact: true }).click();
+  await page.getByRole('button', { name: '导入', exact: true }).click();
   await page.getByRole('alert').waitFor();
   assert.match(await page.getByRole('alert').textContent(), /无法读取 SSH 配置/);
   state.readError = false;

@@ -3,6 +3,21 @@
 ## 未发布
 
 - 适配 DSH `0.2.3-alpha.2` ~ `0.2.3-alpha.4` 及后续 `0.2.x`（同步覆盖 `0.2.2-rc.1` ~ `0.2.2-rc.5`）：REST 与 PTY 显式声明 `auth: 'required'`，直接使用 WebServer 已准入的所有者 Peer，不在路由内部二次鉴权；`0.2.1-rc.5` ~ `0.2.2-rc.5` 保留 `requestRejection()` 回退。两条路由仍仅允许回环访问，缺少有效鉴权、非所有者或已撤销身份时拒绝请求。`peerDependencies` 扩展为 `^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.2`。Closes #47（基于 #48）。
+- **Batch 1 — 后端性能、差分探针、告警引擎与核心 API**：
+  - 修复 `MetricStore` 单标量 `lastCompactAt` 导致的压缩饥饿（改为按主机独立 `Map`），新增 `m1`/`m15`/`h1` 基于 `(mtimeMs, size)` 的内存缓存、已建目录 `Set` 缓存、`net-month.json` 60s 节流落盘 + 跨月/卸载 `flushAll()`，以及 `DSH_HOME` 目录覆盖支持。
+  - 新增零 `sleep 1` 的快速 POSIX 探针与差分 CPU / 网速计算（返回真实 SSH RTT 与跨平台内存/磁盘绝对字节数），缓存每机 `probeMode` 避免 Windows 重复探针失败，加入离线指数退避（10s→30s→60s→120s）与逐机增量快照更新。
+  - 新增防抖离线与资源阈值告警引擎 `AlertTracker`（`GET /alerts`、`PATCH /alerts/config`，持久化于 `alerts-config.json`）。
+  - `HostPool` 复用多目标共享的跳板机连接（引用计数安全清理）并按 `(path, mtimeMs, size)` 缓存私钥文件；`pty.ts` 支持无碰撞 `\x00resize:` / 二进制 `0x01` 控制帧及严格三键 JSON 兼容；SSH 配置导入支持 `Include` 递归展开（防环、深度上限 3）。
+  - 修复 `GET /metrics` 默认窗口为 `1h`、后台非阻塞触发 `sar` 回填并并行查询多主机；新增 `POST /hosts/test-unsaved`、`GET /ssh-keys`、丰富 `server_deck_hosts` 与只读 AI 工具 `server_deck_metrics`。
+- **Batch 2 — 浅/深双主题、多终端保活与交互全面升级**：
+  - 全量清理暗色硬编码与 `filter:brightness(1.15)` / `color-scheme:dark`，映射到 DSH 0.2.x `--dsw-alias-*` 令牌；新增 28 个线性 SVG 图标替换原始字符；卡片删除改为内联二次确认；状态横幅可手动关闭且成功提示 4 秒自动消失。
+  - 实现多终端保活标签页（切回卡片/趋势通过 CSS 隐藏保持 SSH PTY 存活，顶部活动终端条支持多机/同机多标签一键切回）；`TerminalPane` 内置 rAF+80ms 防抖缩放、无碰撞 `\x00resize:` 控制帧、断线重连、持久化字号与浅/深终端配色、清屏、`Ctrl/Cmd+F` 缓冲搜索与命令片段快捷发送。
+  - 卡片视图新增在线/离线摘要条、告警条与桌面通知开关、搜索、标签筛选、排序、置顶收藏、绝对容量显示、`via <跳板名>`、备注；主机表单新增备注、`~/.ssh` 私钥自动补全与保存前「测试连接」；趋势图支持 `useMemo` + O(log N) 二分查找、同主机四图联动十字线、网速 RX/TX 双线图及全局/单机暂停记录；原生右侧栏接入 `useTabInfo().tab.visible` 自动暂停轮询与标题离线红标。
+- **Batch 3 — SFTP、端口转发、按需诊断与片段批量执行（零新增运行时依赖）**：
+  - SFTP 文件管理器（浏览/上传/下载/在线编辑/新建目录/重命名/安全删除 + 只读 AI 工具 `server_deck_sftp_list`、`server_deck_sftp_read`）。
+  - SSH 本地端口转发（严格仅绑定 `127.0.0.1` / `::1`，启停、连接计数、删机与卸载自动清理）。
+  - 按需主机诊断面板（多分区磁盘、Top 10 CPU/MEM 进程并脱敏凭据、Docker 容器、systemd 异常单元、监听端口、一键复制 Markdown 排障上下文给 AI）。
+  - 命令片段库（6 条内置只读预设 + 自定义 CRUD）与多机并发批量执行（并发上限 4，折叠展示每机退出码与输出）。
 
 ## 0.5.0
 

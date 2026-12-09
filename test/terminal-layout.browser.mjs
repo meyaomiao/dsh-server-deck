@@ -82,10 +82,13 @@ async function fixture(t, width = 900, overrides = {}) {
     const responses = {
       '/server-deck/api/hosts': { hosts: [host] },
       '/server-deck/api/status': { statuses: [{ id: host.id, state: 'online' }] },
-      '/server-deck/api/metrics/settings': { ok: true, settings: { collectIntervalSec: 30, recording: true } },
+      '/server-deck/api/metrics/settings': { ok: true, settings: { collectIntervalSec: 30, recording: true, pausedHostIds: [] } },
       '/server-deck/api/metrics': {
         ok: true, from: Date.now() - 3600_000, to: Date.now(), bucketUsed: '10s', series: [],
       },
+      '/server-deck/api/snippets': { ok: true, snippets: [] },
+      '/server-deck/api/ssh-keys': { ok: true, keys: ['~/.ssh/id_ed25519'] },
+      '/server-deck/api/alerts': { ok: true, alerts: [], config: { enabled: true, offlineConsecutive: 2, cpuThreshold: 90, cpuConsecutive: 3, memThreshold: 90, diskThreshold: 85 } },
     };
     if (path in responses) {
       await route.fulfill({ json: responses[path] });
@@ -105,7 +108,7 @@ async function fixture(t, width = 900, overrides = {}) {
 }
 
 async function enterTerminal(page) {
-  await page.getByRole('button', { name: '⌨ 终端', exact: true }).click();
+  await page.getByRole('button', { name: '终端', exact: true }).click();
   await page.locator('.sd-term-head').waitFor();
 }
 
@@ -179,16 +182,25 @@ for (const [theme, base, pageBackground] of [
 
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1, `${message}: ${actual} vs ${expected}`);
 
-test('terminal renders one header and its single back button returns to cards', async (t) => {
+test('terminal renders one header, stays alive on back via pill strip, and unmounts on close', async (t) => {
   const page = await fixture(t);
   await enterTerminal(page);
   assert.equal(await page.locator('.sd-toolbar').count(), 0, 'terminal must not render a second app toolbar');
   assert.equal(await page.locator('.sd-term-head').count(), 1);
   assert.equal(await page.locator('.sd-term-head .sd-title').textContent(), 'gravity');
-  assert.deepEqual(await page.locator('.sd-app button').allTextContents(), ['← 返回']);
-  await page.getByRole('button', { name: '← 返回', exact: true }).click();
+  await page.getByRole('button', { name: '返回', exact: true }).click();
   assert.equal(await page.locator('.sd-toolbar h2').textContent(), '服务器');
-  assert.equal(await page.locator('.sd-term-wrap').count(), 0);
+  // Keep-alive: terminal stays mounted but hidden, with a 1-click pill in header
+  assert.equal(await page.locator('.sd-term-wrap').count(), 1, 'terminal stays mounted in keep-alive dock');
+  assert.equal(await page.locator('.sd-term-dock.hidden').count(), 1, 'terminal dock hides via CSS');
+  assert.equal(await page.locator('.sd-term-pill').count(), 1, 'active terminal pill shown on cards view');
+  // 1-click jump back to active terminal
+  await page.locator('.sd-term-pill').click();
+  assert.equal(await page.locator('.sd-term-dock.hidden').count(), 0, 'clicking pill restores terminal');
+  // Closing the terminal tab actually unmounts it and returns to cards
+  await page.getByRole('button', { name: '关闭终端', exact: true }).click();
+  assert.equal(await page.locator('.sd-term-wrap').count(), 0, 'closing tab unmounts terminal');
+  assert.equal(await page.locator('.sd-toolbar h2').textContent(), '服务器');
 });
 
 test('terminal stays inside its offset panel at wide and narrow container widths', async (t) => {
@@ -198,9 +210,9 @@ test('terminal stays inside its offset panel at wide and narrow container widths
     await page.evaluate((value) => { document.querySelector('#fixture').style.width = `${value}px`; }, width);
     const value = await layout(page);
     near(value.wrap.x, value.app.x, `left edge at ${width}px`);
-    near(value.wrap.y, value.app.y, `top edge at ${width}px`);
+    assert.ok(value.wrap.y >= value.app.y && value.wrap.y <= value.app.y + 40, `top edge below tabs strip at ${width}px`);
     near(value.wrap.width, value.app.width, `panel width at ${width}px`);
-    near(value.wrap.height, value.app.height, `panel height at ${width}px`);
+    near(value.wrap.bottom, value.app.bottom, `panel bottom at ${width}px`);
     assert.ok(value.head.x >= value.app.x && value.head.right <= value.app.right + 1);
     assert.ok(value.body.height > 300, 'terminal keeps the remaining vertical space');
     assert.ok(value.app.scrollWidth <= value.app.clientWidth, 'panel must not scroll sideways');
@@ -232,16 +244,16 @@ test('card, trend, add and edit views retain their toolbars and navigation', asy
   const page = await fixture(t);
   const title = page.locator('.sd-toolbar h2');
   assert.equal(await title.textContent(), '服务器');
-  await page.getByRole('button', { name: '📈 趋势', exact: true }).click();
+  await page.getByRole('button', { name: '趋势', exact: true }).click();
   assert.equal(await title.textContent(), '趋势');
   assert.equal(await page.locator('.sd-toolbar').count(), 1);
-  await page.getByRole('button', { name: '← 卡片', exact: true }).click();
-  await page.getByRole('button', { name: '✎', exact: true }).click();
+  await page.getByRole('button', { name: '卡片', exact: true }).click();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
   assert.equal(await title.textContent(), '编辑主机');
   assert.equal(await page.locator('.sd-form').count(), 1);
   await page.getByRole('button', { name: '取消', exact: true }).click();
-  await page.getByRole('button', { name: '＋ 添加', exact: true }).click();
+  await page.getByRole('button', { name: '添加', exact: true }).click();
   assert.equal(await title.textContent(), '添加服务器');
-  await page.getByRole('button', { name: '← 卡片', exact: true }).click();
+  await page.getByRole('button', { name: '卡片', exact: true }).click();
   assert.equal(await title.textContent(), '服务器');
 });
