@@ -69,6 +69,7 @@ interface SlotsLike {
 interface InjectedServices {
   get(name: 'sidebarRightTabs'): NativeTabRegistry | undefined;
   get(name: 'sidebarRight'): NativeSidebarRight | undefined;
+  effect?(fn: () => (() => void) | void, label?: string): void;
 }
 
 interface MountCtx {
@@ -201,12 +202,20 @@ export function mountServerDeck(ctx: MountCtx): () => void {
           catch (error) { console.warn('[server-deck] 原生 openTab 失败:', error); }
         };
 
-        nativeDisposer = (): void => {
-          for (const dispose of disposeSlots.reverse()) dispose();
+        let disposedNative = false;
+        const disposeNative = (): void => {
+          if (disposedNative) return;
+          disposedNative = true;
+          for (const dispose of [...disposeSlots].reverse()) dispose();
           disposeType();
           nativeOpen = null;
           if (form === 'native') form = 'none';
+          if (nativeDisposer === disposeNative) nativeDisposer = null;
         };
+        nativeDisposer = disposeNative;
+        if (typeof injected.effect === 'function') {
+          injected.effect(() => disposeNative, 'server-deck: native right sidebar');
+        }
 
         if (bootHash !== null) nativeOpen();
         (globalThis as Record<string, unknown>).__serverDeck = { open: openActiveTab };
@@ -217,7 +226,7 @@ export function mountServerDeck(ctx: MountCtx): () => void {
           drawerDisposer = null;
         }
 
-        return nativeDisposer;
+        return disposeNative;
       });
       seatDisposer = typeof seat?.dispose === 'function' ? () => seat.dispose?.() : undefined;
     } catch (error) {
