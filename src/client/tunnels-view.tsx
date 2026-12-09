@@ -19,6 +19,11 @@ import {
   IconTunnel,
 } from './icons.tsx';
 
+export function formatHostPort(host: string, port: number): string {
+  const hostDisplay = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `${hostDisplay}:${String(port)}`;
+}
+
 export function TunnelsView(props: {
   hosts: readonly HostEntry[];
 }): ReactNode {
@@ -128,8 +133,7 @@ export function TunnelsView(props: {
 
   const copyAddr = useCallback(async (t: TunnelStatus): Promise<void> => {
     const port = t.boundPort ?? t.localPort;
-    const hostDisplay = t.localHost.includes(':') ? `[${t.localHost}]` : t.localHost;
-    const text = `${hostDisplay}:${String(port)}`;
+    const text = formatHostPort(t.localHost, port);
     try {
       await navigator.clipboard?.writeText(text);
       setCopiedId(t.id);
@@ -217,21 +221,22 @@ export function TunnelsView(props: {
           <div className="sd-stack">
             {tunnels.map((t) => {
               const port = t.boundPort ?? t.localPort;
-              const localDisplay = `${t.localHost}:${String(port)}`;
+              const localDisplay = formatHostPort(t.localHost, port);
+              const remoteDisplay = formatHostPort(t.remoteHost, t.remotePort);
               const isRunning = t.state === 'running';
               const isBusy = busyId === t.id;
               return (
                 <div key={t.id} className="sd-card">
                   <div className="sd-card-head">
                     <span className={`sd-dot ${isRunning ? 'online' : t.state === 'error' ? 'offline' : 'unknown'}`} />
-                    <span className="sd-name">{t.name || `${t.remoteHost}:${String(t.remotePort)}`}</span>
+                    <span className="sd-name">{t.name || remoteDisplay}</span>
                     <span className="sd-tag">{hostNameOf(t.hostId)}</span>
                     <span className={`sd-tag ${isRunning ? 'ok' : t.state === 'error' ? 'err' : 'neutral'}`}>
                       {isRunning ? `运行中 · ${String(t.activeConnections)} 连接` : t.state === 'error' ? '错误' : '已停止'}
                     </span>
                   </div>
                   <div className="sd-line sd-mono">
-                    {localDisplay} → {t.remoteHost}:{String(t.remotePort)}
+                    {localDisplay} → {remoteDisplay}
                   </div>
                   {t.error ? <div className="sd-line err" title={t.error}>✗ {t.error}</div> : null}
                   <div className="sd-card-foot">

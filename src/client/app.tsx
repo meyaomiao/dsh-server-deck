@@ -132,9 +132,13 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
   const [sortBy, setSortBy] = useState<HostSortMode>(loadHostSort());
   const [pinnedIds, setPinnedIds] = useState<string[]>(loadPinnedHostIds());
 
-  // ---- 多终端保活会话 ----
-  const [terminalTabs, setTerminalTabs] = useState<TerminalTabSession[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  // ---- 多终端保活会话(合并为单一原子状态,满足 React 18 StrictMode 纯 updater 规则) ----
+  const [termState, setTermState] = useState<{
+    tabs: TerminalTabSession[];
+    activeTabId: string | null;
+  }>({ tabs: [], activeTabId: null });
+  const terminalTabs = termState.tabs;
+  const activeTabId = termState.activeTabId;
 
   // ---- 告警与浏览器通知 ----
   const [alerts, setAlerts] = useState<readonly AlertEvent[]>([]);
@@ -197,36 +201,35 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
 
   const openHostTerminal = useCallback((host: HostEntry, forceNew = false): void => {
     ensureSnippetsLoaded();
-    setTerminalTabs((prev) => {
-      const res = openTerminalTab(prev, host, forceNew);
-      setActiveTabId(res.activeTabId);
-      return res.tabs;
-    });
+    setTermState((prev) => openTerminalTab(prev.tabs, host, forceNew));
     setView({ kind: 'terminal' });
   }, [ensureSnippetsLoaded]);
 
   const handleCloseTerminalTab = useCallback((tabId: string): void => {
-    setTerminalTabs((prev) => {
-      const res = closeTerminalTab(prev, activeTabId, tabId);
-      setActiveTabId(res.activeTabId);
-      if (res.tabs.length === 0) {
-        setView((cur) => (cur.kind === 'terminal' ? { kind: 'grid' } : cur));
-      }
-      return res.tabs;
-    });
-  }, [activeTabId]);
+    setTermState((prev) => closeTerminalTab(prev.tabs, prev.activeTabId, tabId));
+  }, []);
+
+  // 最后一个终端关闭时自动返回卡片视图(在 effect 中同步,避免 updater 内嵌套 setState)
+  useEffect(() => {
+    if (view.kind === 'terminal' && terminalTabs.length === 0) {
+      setView({ kind: 'grid' });
+    }
+  }, [view.kind, terminalTabs.length]);
 
   const handleSelectTerminalTab = useCallback((tabId: string): void => {
-    setActiveTabId(tabId);
+    setTermState((prev) => (prev.activeTabId === tabId ? prev : { ...prev, activeTabId: tabId }));
     setView({ kind: 'terminal' });
   }, []);
 
   const handleTabStatusChange = useCallback((tabId: string, status: TerminalTabStatus): void => {
-    setTerminalTabs((prev) => updateTerminalTabStatus(prev, tabId, status));
+    setTermState((prev) => {
+      const nextTabs = updateTerminalTabStatus(prev.tabs, tabId, status);
+      return nextTabs === prev.tabs ? prev : { ...prev, tabs: nextTabs };
+    });
   }, []);
 
   const handleTabReconnect = useCallback((tabId: string): void => {
-    setTerminalTabs((prev) => bumpTerminalTabReconnect(prev, tabId));
+    setTermState((prev) => ({ ...prev, tabs: bumpTerminalTabReconnect(prev.tabs, tabId) }));
   }, []);
 
   const refreshAlerts = useCallback(async (): Promise<void> => {
@@ -400,11 +403,7 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
     setBusyId(host.id);
     try {
       await api.deleteHost(host.id);
-      setTerminalTabs((prev) => {
-        const cleaned = removeHostTerminalTabs(prev, activeTabId, host.id);
-        setActiveTabId(cleaned.activeTabId);
-        return cleaned.tabs;
-      });
+      setTermState((prev) => removeHostTerminalTabs(prev.tabs, prev.activeTabId, host.id));
       await refreshHosts();
       void refreshStatuses(false);
       if (view.kind === 'trend') void loadSeries();
@@ -415,7 +414,7 @@ export function ServerDeckApp(props: { visible: boolean }): ReactNode {
     } finally {
       setBusyId(null);
     }
-  }, [activeTabId, refreshHosts, refreshStatuses, view.kind, loadSeries, showBanner]);
+  }, [refreshHosts, refreshStatuses, view.kind, loadSeries, showBanner]);
 
   const manualProbe = useCallback(async (): Promise<void> => {
     setProbing(true);

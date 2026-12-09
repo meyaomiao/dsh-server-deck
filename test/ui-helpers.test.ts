@@ -31,6 +31,7 @@ import {
   saveTermFontSize,
   saveTermTheme,
 } from '../src/client/config.ts';
+import { formatHostPort } from '../src/client/tunnels-view.tsx';
 
 function mockStorage(t: TestContext): Map<string, string> {
   const map = new Map<string, string>();
@@ -185,4 +186,11 @@ test('config persists pinned hosts, sort mode, terminal font/theme, and alert no
 
   saveAlertNotify(true);
   assert.equal(loadAlertNotify(), true);
+});
+
+test('formatHostPort brackets IPv6 addresses consistently for display and copy', () => {
+  assert.equal(formatHostPort('127.0.0.1', 5432), '127.0.0.1:5432');
+  assert.equal(formatHostPort('::1', 5432), '[::1]:5432');
+  assert.equal(formatHostPort('[::1]', 5432), '[::1]:5432');
+  assert.equal(formatHostPort('db.internal', 6379), 'db.internal:6379');
 });

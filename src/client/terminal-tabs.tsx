@@ -84,11 +84,16 @@ export interface TerminalTabSession {
   reconnectSeq: number;
 }
 
-let tabCounter = 0;
-
-function nextTabId(hostId: string): string {
-  tabCounter += 1;
-  return `term_${hostId}_${String(tabCounter)}`;
+function nextTabId(tabs: readonly TerminalTabSession[], hostId: string): string {
+  const prefix = `term_${hostId}_`;
+  let maxN = 0;
+  for (const t of tabs) {
+    if (t.tabId.startsWith(prefix)) {
+      const n = Number(t.tabId.slice(prefix.length));
+      if (Number.isInteger(n) && n > maxN) maxN = n;
+    }
+  }
+  return `${prefix}${String(maxN + 1)}`;
 }
 
 export function formatHostEndpoint(host: Pick<HostEntry, 'username' | 'host' | 'port'>): string {
@@ -96,7 +101,7 @@ export function formatHostEndpoint(host: Pick<HostEntry, 'username' | 'host' | '
 }
 
 /**
- * 打开或聚焦某台主机的终端标签。
+ * 打开或聚焦某台主机的终端标签(纯函数,StrictMode 双调用安全)。
  * forceNew=false 时优先复用该主机已打开的第一个标签;forceNew=true 始终新建同主机标签。
  */
 export function openTerminalTab(
@@ -111,7 +116,7 @@ export function openTerminalTab(
     }
   }
   const session: TerminalTabSession = {
-    tabId: nextTabId(host.id),
+    tabId: nextTabId(tabs, host.id),
     hostId: host.id,
     name: host.name,
     endpoint: formatHostEndpoint(host),
@@ -166,7 +171,7 @@ export function updateTerminalTabStatus(
     changed = true;
     return { ...t, status };
   });
-  return changed ? next : [...tabs];
+  return changed ? next : (tabs as TerminalTabSession[]);
 }
 
 export function bumpTerminalTabReconnect(

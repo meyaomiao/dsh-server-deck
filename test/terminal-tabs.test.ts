@@ -54,6 +54,11 @@ test('multi-terminal tab lifecycle supports reuse, duplicate on same host, close
   const removed = removeHostTerminalTabs(c1.tabs, c1.activeTabId, 'ha');
   assert.equal(removed.tabs.length, 0);
   assert.equal(removed.activeTabId, null);
+
+  // Pure under React 18 StrictMode double-invocation: same inputs yield identical tabId
+  const strictA = openTerminalTab([], hostA, true);
+  const strictB = openTerminalTab([], hostA, true);
+  assert.equal(strictA.activeTabId, strictB.activeTabId);
 });
 
 test('findBufferMatches finds case-insensitive matches across lines', () => {
