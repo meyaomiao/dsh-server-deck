@@ -7,7 +7,21 @@
 [![npm](https://img.shields.io/npm/v/dsh-server-deck)](https://www.npmjs.com/package/dsh-server-deck)
 [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
-## 🤝 合作伙伴：米云
+## 🤝 合作伙伴
+
+### DeepClub 深云
+
+<a href="https://deepclub.net">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/deepclub-banner-zh-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/deepclub-banner-zh-light.png">
+    <img src="docs/assets/deepclub-banner-zh-dark.png" alt="DeepClub 深云 · 统一大模型 API 网关 deepclub.net" width="760">
+  </picture>
+</a>
+
+**[DeepClub 深云](https://deepclub.net)** —— 统一大模型 API 网关（`https://deepclub.net/v1`）：一把 API 密钥直连 Claude Opus 5.5、GPT-6.2、Gemini 4、DeepSeek V4.1、GLM-5.3；原生兼容 OpenAI、Anthropic Messages 与 Gemini 接口，100% 完整保留思维链、零系统提示词掺水、429 与故障秒级无感容灾，按量计费、零数据留存（ZDR）。
+
+### 米云 MIYUN
 
 <a href="https://momotoken.win"><img src="docs/assets/miyun-banner.png" alt="米云 MIYUN · 多模型 AI API 聚合平台 momotoken.win" width="760"></a>
 
@@ -21,7 +35,7 @@
 
 | 插件版本 | 状态 | 对应 DSH |
 |---|---|---|
-| **0.5.x**（当前主线） | ✅ | 覆盖 `0.2.1-rc.5`、`0.2.2-rc.1` ~ `0.2.2-rc.5`、`0.2.3-alpha.2` ~ `0.2.3-alpha.4` 及后续 `0.2.x`。`0.2.3-alpha.2+` 由 WebServer 将已准入的所有者 Peer 传给 REST 与 PTY；`0.2.1-rc.5` ~ `0.2.2-rc.5` 继续使用 `requestRejection()`。 |
+| **0.6.x**（当前主线） | ✅ | 覆盖 `0.2.1-rc.5`、`0.2.2-rc.1` ~ `0.2.2-rc.5`、`0.2.3-alpha.2` ~ `0.2.3-alpha.4` 及后续 `0.2.x`。`0.2.3-alpha.2+` 由 WebServer 将已准入的所有者 Peer 传给 REST 与 PTY；`0.2.1-rc.5` ~ `0.2.2-rc.5` 继续使用 `requestRejection()`。 |
 | 0.3.x / 0.4.x | 历史版本 | 旧 DSH 原生右侧栏；建议同时升级 DSH 和插件，以获得本次终端及鉴权修复 |
 | 0.2.x | 历史版本 | DSH ≤ 0.1.2-rc.1；better-sidebar 页签或独立抽屉 |
 

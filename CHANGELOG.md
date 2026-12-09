@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- 文档：在 `README.md` 新增 DeepClub 深云双主题宣传横幅（自动适配 GitHub 明暗主题，静态资源收录于 `docs/assets/`），并同步更新兼容表主线版本号至 `0.6.x`。
+
 ## 0.6.0
 
 - 适配 DSH `0.2.3-alpha.2` ~ `0.2.3-alpha.4` 及后续 `0.2.x`（同步覆盖 `0.2.2-rc.1` ~ `0.2.2-rc.5`）：REST 与 PTY 显式声明 `auth: 'required'`，直接使用 WebServer 已准入的所有者 Peer，不在路由内部二次鉴权；`0.2.1-rc.5` ~ `0.2.2-rc.5` 保留 `requestRejection()` 回退。两条路由仍仅允许回环访问，缺少有效鉴权、非所有者或已撤销身份时拒绝请求。`peerDependencies` 扩展为 `^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.2`。Closes #47（基于 #48）。
