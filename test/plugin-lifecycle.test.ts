@@ -22,14 +22,21 @@ function setup(t: TestContext) {
   const stop = t.mock.method(MetricRecorder.prototype, 'stop', () => {});
   const close = t.mock.method(HostPool.prototype, 'closeAll', () => {});
   const cleanups: (() => void)[] = [];
+  let registeredRest = 0;
+  let registeredPty = 0;
   const ctx = {
-    connection: { requestRejection: () => undefined },
-    webServer: { register: () => () => {}, registerUpgrade: () => () => {} },
+    get(key: string) { return key === 'connection' ? { requestRejection: () => undefined } : undefined; },
+    webServer: {
+      register(route: { auth?: string }) { registeredRest += 1; assert.equal(route.auth, 'required'); return () => {}; },
+      registerUpgrade(route: { auth?: string }) { registeredPty += 1; assert.equal(route.auth, 'required'); return () => {}; },
+    },
     tools: { register: () => {} },
     systemPrompt: { section: () => {} },
     effect(install: () => () => void) { cleanups.push(install()); },
   };
   apply(ctx as unknown as Context);
+  assert.equal(registeredRest, 1);
+  assert.equal(registeredPty, 1);
   let disposed = false;
   const dispose = () => {
     if (disposed) return;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 未发布
+
+- 适配 DSH `0.2.3-alpha.2` ~ `0.2.3-alpha.4` 及后续 `0.2.x`（同步覆盖 `0.2.2-rc.1` ~ `0.2.2-rc.5`）：REST 与 PTY 显式声明 `auth: 'required'`，直接使用 WebServer 已准入的所有者 Peer，不在路由内部二次鉴权；`0.2.1-rc.5` ~ `0.2.2-rc.5` 保留 `requestRejection()` 回退。两条路由仍仅允许回环访问，缺少有效鉴权、非所有者或已撤销身份时拒绝请求。`peerDependencies` 扩展为 `^0.2.1-rc.5 || ^0.2.2-rc.1 || ^0.2.3-alpha.2`。Closes #47（基于 #48）。
+
 ## 0.5.0
 
 升级：先将 DSH 更新到 `0.2.1-rc.5` 或更新的 0.2.1 版本，再更新本插件并重启宿主。新版使用宿主请求鉴权与 WebSocket carrier，旧的未验证授权 API 不再列为兼容版本。
