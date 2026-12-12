@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- 适配 DSH `0.3.0-alpha.1`：`peerDependencies` 扩展为 `... || >=0.3.0-alpha.1 <0.4.0-0`，开发依赖同步到 `@deepseek-ai/dsh-* 0.3.0-alpha.1` 与 `@deepseek-ai/cordis 4.2.0-alpha.4`。`0.3.0-alpha.1` 中 `webServer`（`register` / `registerUpgrade` / `registerFallback`）、`tools`、`systemPrompt`、`connection` 的服务签名与 `0.2.3-alpha.*` 一致，REST 与 PTY 的 `auth: 'required'` 语义未变，因此无需改动调用代码，仅放宽准入范围即可在 0.3 宿主加载。
+
 ## 0.6.1
 
 - 文档：在 `README.md` 新增 DeepClub 深云双主题宣传横幅（自动适配 GitHub 明暗主题，静态资源收录于 `docs/assets/`），并同步更新兼容表主线版本号至 `0.6.x`。
